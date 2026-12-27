@@ -5,6 +5,14 @@ All notable changes to this plugin. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- A run that is going keeps its approved time limit, and whether reaching it
+  stops the run, while a change to its routine waits for approval. Until now
+  it got 120 minutes and was never stopped.
+- The scheduler reads a run's exit code and kept prompt only as plain files
+  within a size limit, so something else in their place cannot hold it up.
+
 ## [1.0.0] - 2026-11-12
 
 First release.

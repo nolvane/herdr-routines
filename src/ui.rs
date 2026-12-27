@@ -2448,8 +2448,8 @@ fn draw_editor(frame: &mut Frame, app: &mut App, area: Rect) {
             let mut spans: Vec<Span> = Vec::new();
             let mut run = String::new();
             let mut run_marked = false;
-            for col in s..e {
-                let c = ed.text.lines[l][col];
+            let shown = ed.text.lines[l].iter().enumerate().take(e).skip(s);
+            for (col, &c) in shown {
                 let m = marked.is_some_and(|(a, b)| (l, col) >= a && (l, col) < b);
                 if m != run_marked && !run.is_empty() {
                     let style = if run_marked { mark } else { normal };

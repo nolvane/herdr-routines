@@ -8,6 +8,7 @@
 //! command in the tab instead and is done when the command ends.
 
 use crate::alert;
+use crate::approval::Approvals;
 use crate::herdr::{self, Place};
 use crate::paths::{self, Paths};
 use crate::routine::{Routine, Settings, SHELL};
@@ -43,6 +44,9 @@ const CHECK_OUTPUT_LIMIT: usize = 8000;
 const TAIL_BYTES: u64 = 64 * 1024;
 /// How much of a saved tab is read for the agent's result.
 const LOG_BYTES: u64 = 2 * 1024 * 1024;
+/// How large the prompt kept at launch may be: a prompt file at its limit
+/// plus the check command's output and the earlier results.
+const PROMPT_LIMIT: u64 = 2 * paths::FILE_LIMIT;
 
 /// The prompt as the agent gets it: the routine's prompt, then what the
 /// check command printed, the results of earlier runs (when the routine
@@ -412,10 +416,9 @@ fn clean_prompt(text: &str) -> String {
         .collect()
 }
 
-/// Whether the run's pane id still means the pane Herdr made for the run:
-/// the same tab and, for records that have it, the same terminal. A
-/// restarted Herdr hands out the same pane ids again, so the id alone could
-/// point at another tab of the person.
+/// Whether the run's pane id still means the pane Herdr made for the run
+/// (see [`own_pane_info`]). A restarted Herdr hands out the same pane ids
+/// again, so the id alone could point at another tab of the person.
 fn own_pane(run: &Run) -> Result<bool, herdr::Error> {
     Ok(own_pane_info(run)?.is_some())
 }
@@ -506,7 +509,7 @@ fn launch_shell(paths: &Paths, routine: &Routine, mut run: Run) -> Run {
 
 /// Follows a shell run: done once its exit code is written.
 fn watch_shell(paths: &Paths, run: &mut Run) {
-    if let Ok(code) = std::fs::read_to_string(run.file(paths, "exit")) {
+    if let Ok(code) = paths::read_text_limited(&run.file(paths, "exit"), paths::FILE_LIMIT) {
         let code = code.trim();
         if code == "0" {
             run.finish(Status::Finished, "");
@@ -562,7 +565,8 @@ fn save_log(paths: &Paths, run: &Run) {
 }
 
 /// The routine's settings count for a run only while it is still approved
-/// and still uses the run's agent.
+/// and still uses the run's agent. The time limit of a run that is going is
+/// the exception: it holds as approved last, see [`limits`].
 fn approved_routine<'a>(run: &Run, routine: Option<&'a Routine>) -> Option<&'a Routine> {
     routine.filter(|r| r.can_run() && r.file.agent == run.agent)
 }
@@ -571,9 +575,23 @@ fn approved_routine<'a>(run: &Run, routine: Option<&'a Routine>) -> Option<&'a R
 /// launched, so a change made since never reaches the agent. Records from
 /// before the kept prompt take the routine's, if still approved.
 fn prompt_for(paths: &Paths, run: &Run, routine: Option<&Routine>) -> Option<String> {
-    std::fs::read_to_string(run.file(paths, "prompt"))
+    paths::read_text_limited(&run.file(paths, "prompt"), PROMPT_LIMIT)
         .ok()
         .or_else(|| approved_routine(run, routine).map(|r| r.prompt.clone()))
+}
+
+/// The run's time limit in minutes, and whether reaching it stops the run.
+/// While a change to the routine waits for approval, the version approved
+/// last still counts, so the change neither lifts nor shortens the limit.
+fn limits(paths: &Paths, run: &Run, routine: Option<&Routine>) -> (u32, bool) {
+    let of = |r: &Routine| (r.file.time_limit_minutes, r.file.stop_at_limit);
+    match routine {
+        Some(r) => of(r),
+        None => Approvals::load(paths)
+            .routine(&run.routine_id)
+            .filter(|r| r.file.agent == run.agent)
+            .map_or((120, false), |r| of(&r)),
+    }
 }
 
 /// Follows an active run one step. Returns whether the record changed.
@@ -582,8 +600,7 @@ pub fn watch(paths: &Paths, settings: &Settings, run: &mut Run, routine: Option<
     let routine = approved_routine(run, routine);
     let prompt = prompt_for(paths, run, routine);
     let prompt = prompt.as_deref();
-    let limit_minutes = routine.map_or(120, |r| r.file.time_limit_minutes);
-    let stop_at_limit = routine.is_some_and(|r| r.file.stop_at_limit);
+    let (limit_minutes, stop_at_limit) = limits(paths, run, routine);
     let before = run.clone();
 
     if run.status == Status::Starting {
@@ -1530,5 +1547,175 @@ mod tests {
         run.finish(Status::Finished, "");
         finish_up(&p, &settings, &mut run, &before, None);
         assert_eq!(run.status, Status::Finished);
+    }
+
+    /// A stand-in for `herdr` on this thread in which the run made by
+    /// [`going`] still has its own pane. Every call is noted in the file
+    /// this returns.
+    fn fake_herdr(p: &Paths) -> std::path::PathBuf {
+        use std::os::unix::fs::PermissionsExt;
+        let calls = p.state.join("herdr-calls");
+        let script = p.state.join("fake-herdr");
+        let text = format!(
+            "#!/bin/sh\necho \"$*\" >> '{}'\ncase \"$1 $2\" in\n'pane get') echo '{{\"result\":{{\"pane\":{{\"tab_id\":\"w1:t1\",\"terminal_id\":\"term_1\"}}}}}}' ;;\n*) echo '{{}}' ;;\nesac\n",
+            calls.display()
+        );
+        std::fs::write(&script, text).unwrap();
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+        herdr::use_fake(Some(&script));
+        calls
+    }
+
+    /// A run of the shell routine `id` that started `minutes` ago.
+    fn going(p: &Paths, id: &str, minutes: i64) -> Run {
+        let mut run = Run::new(id, "Backup", SHELL, Trigger::Scheduled, None);
+        run.started = Local::now() - Duration::minutes(minutes);
+        run.status = Status::Running;
+        run.pane_id = "w1:p1".into();
+        run.tab_id = "w1:t1".into();
+        run.terminal_id = "term_1".into();
+        run.save(p).unwrap();
+        run
+    }
+
+    /// Follows a run that has been going for `minutes` one step, with the
+    /// routine as its files say now, like the scheduler does.
+    fn followed(p: &Paths, id: &str, minutes: i64) -> Run {
+        let routine = Routine::load(p, id).ok();
+        let mut run = going(p, id, minutes);
+        watch(p, &Settings::default(), &mut run, routine.as_ref());
+        run
+    }
+
+    /// Changes a routine's file outside the list, so it waits for approval.
+    fn change_outside(p: &Paths, id: &str, file: &str, text: &str) {
+        paths::write_atomic(&p.routine_dir(id).join(file), text.as_bytes()).unwrap();
+        assert!(!Routine::load(p, id).is_ok_and(|r| r.can_run()));
+    }
+
+    #[test]
+    fn a_run_keeps_its_approved_limits_while_a_change_waits() {
+        let p = temp("limits");
+        let calls = fake_herdr(&p);
+        let toml = |agent: &str, more: &str| {
+            format!("name = \"Backup\"\nschedule = \"0 2 * * *\"\nagent = \"{agent}\"\n{more}")
+        };
+        let stopped_after_30 = |id: &str, what: &str| {
+            let _ = std::fs::remove_file(&calls);
+            assert!(followed(&p, id, 29).status.active(), "{what}");
+            let run = followed(&p, id, 31);
+            assert_eq!(run.status, Status::TimedOut, "{what}");
+            assert_eq!(run.message, "Stopped after 30 minutes, its time limit");
+            assert!(run.tab_closed, "{what}");
+            let calls = std::fs::read_to_string(&calls).unwrap();
+            assert!(calls.contains("tab close w1:t1"), "{what}: {calls}");
+        };
+        let short = "time_limit_minutes = 30\nstop_at_limit = true\n";
+        // Other limits, another agent, and a file that no longer reads.
+        for (id, text) in [
+            ("longer", toml("shell", "time_limit_minutes = 600\n")),
+            ("agent", toml("claude", "time_limit_minutes = 600\n")),
+            ("broken", "name = ".to_string()),
+        ] {
+            shell_routine(&p, id, short);
+            change_outside(&p, id, "routine.toml", &text);
+            stopped_after_30(id, id);
+        }
+        // Only the command changed.
+        shell_routine(&p, "command", short);
+        change_outside(&p, "command", "command.sh", "echo changed");
+        stopped_after_30("command", "command");
+
+        // A longer approved limit holds as well, and "keep the tab" stays.
+        shell_routine(&p, "long", "time_limit_minutes = 240\n");
+        change_outside(&p, "long", "routine.toml", &toml("shell", short));
+        assert!(followed(&p, "long", 121).status.active());
+        let run = followed(&p, "long", 241);
+        assert_eq!(run.status, Status::TimedOut);
+        assert_eq!(
+            run.message,
+            "Not finished after 240 minutes; the tab stays open"
+        );
+        assert!(!run.tab_closed);
+
+        // Once approved, the change counts for the run that is going.
+        let files = crate::approval::snapshot(&p, "long");
+        crate::approval::approve(&p, "long", files).unwrap();
+        stopped_after_30("long", "approved since");
+
+        // Without any approved version, the default limit.
+        crate::approval::forget(&p, "long");
+        std::fs::remove_dir_all(p.routine_dir("long")).unwrap();
+        assert!(followed(&p, "long", 119).status.active());
+        let run = followed(&p, "long", 121);
+        assert_eq!(run.status, Status::TimedOut);
+        assert!(!run.tab_closed);
+        herdr::use_fake(None);
+    }
+
+    #[test]
+    fn a_run_that_fails_while_a_change_waits_is_told_at_once() {
+        let p = temp("waiting-failure");
+        fake_herdr(&p);
+        shell_routine(&p, "backup", "retries = 1\n");
+        change_outside(&p, "backup", "command.sh", "echo changed");
+        let routine = Routine::load(&p, "backup").unwrap();
+        let mut run = going(&p, "backup", 1);
+        paths::write_atomic(&run.file(&p, "exit"), b"3").unwrap();
+        watch(&p, &Settings::default(), &mut run, Some(&routine));
+        assert_eq!(run.status, Status::Failed);
+        // No retry follows while the change waits, so this is the end.
+        assert_eq!(failures_in_a_row(&p, "backup"), 1);
+        herdr::use_fake(None);
+    }
+
+    #[test]
+    fn files_put_in_place_of_a_runs_own_never_stall_or_end_it() {
+        let p = temp("replaced");
+        fake_herdr(&p);
+        let pipe = |path: &Path| {
+            let _ = std::fs::remove_file(path);
+            let made = std::process::Command::new("mkfifo").arg(path).status();
+            made.is_ok_and(|s| s.success())
+        };
+        shell_routine(&p, "backup", "");
+        let run = going(&p, "backup", 1);
+        let exit = run.file(&p, "exit");
+        // Too large to be an exit code, though it starts like one.
+        let mut big = b"0".to_vec();
+        big.resize(paths::FILE_LIMIT as usize + 1, b' ');
+        std::fs::write(&exit, &big).unwrap();
+        let step = || {
+            let mut run = run.clone();
+            run.save(&p).unwrap();
+            watch(&p, &Settings::default(), &mut run, None);
+            run
+        };
+        assert!(step().status.active(), "an oversized exit code");
+        if pipe(&exit) {
+            assert!(step().status.active(), "a pipe as exit code");
+        }
+        // The real thing still ends it, whatever the code.
+        std::fs::remove_file(&exit).unwrap();
+        std::fs::write(&exit, b"3\n").unwrap();
+        let ended = step();
+        assert_eq!(ended.status, Status::Failed);
+        assert_eq!(ended.message, "Ended with exit code 3");
+        std::fs::write(&exit, b"0").unwrap();
+        assert_eq!(step().status, Status::Finished);
+
+        // The prompt kept at launch: longer than a prompt file may be, since
+        // check output and earlier results come on top, but not endless.
+        let run = Run::new("mail", "Mail", "claude", Trigger::Scheduled, None);
+        let kept = run.file(&p, "prompt");
+        let long = "x".repeat(paths::FILE_LIMIT as usize + 100_000);
+        paths::write_atomic(&kept, long.as_bytes()).unwrap();
+        assert!(prompt_for(&p, &run, None).is_some_and(|t| t == long));
+        std::fs::write(&kept, "x".repeat(PROMPT_LIMIT as usize + 1)).unwrap();
+        assert!(prompt_for(&p, &run, None).is_none(), "an oversized prompt");
+        if pipe(&kept) {
+            assert!(prompt_for(&p, &run, None).is_none(), "a pipe as prompt");
+        }
+        herdr::use_fake(None);
     }
 }
