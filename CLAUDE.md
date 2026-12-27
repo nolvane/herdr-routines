@@ -62,8 +62,10 @@ each run in its own tab. What it does and how users install it:
 - What runs or decides without the owner looking (the cron wrapper,
   alerts, pruning the history, the time limit of a run that is going) uses
   the routine as approved (`Approvals::routine`), never the files on disk.
-  While a change waits, a run's end leaves out what the routine's settings
-  add: memory, the command after a run and switching off after failures.
+  While a change waits, the end of a run in a tab leaves out what the
+  routine's settings add: memory, a retry, the command after a run and
+  switching off after failures. The cron wrapper keeps to the approved
+  settings, but never switches off a routine with a waiting change.
 - A change something else made to a routine's files is approved only with
   `a` in the list. What the owner does themselves approves too: saving a
   new routine in the form, copying an approved one, taking over crontab
@@ -81,8 +83,8 @@ each run in its own tab. What it does and how users install it:
 - Commands that come from a routine or the crontab, and the `herdr` and
   `crontab` tools, are started through `shell.rs` (own process group,
   time limit); `herdr` only through `herdr.rs`. Two do not: a shell
-  routine's command is typed into its tab, where `runner::watch` applies
-  the time limit, and a cron job without an approved routine runs as cron
+  routine's command is typed into its tab, where `runner::watch` looks at
+  the time limit (and ends it only with `stop_at_limit`), and a cron job without an approved routine runs as cron
   would, with no limit (`crontab::wrapper_main`). Text that came back from
   a run goes into a prompt through `runner::as_data`.
 - A tab with Claude that the list opens (`open_claude_tab`: "Describe it
@@ -95,9 +97,9 @@ each run in its own tab. What it does and how users install it:
   ("`a` shows it"); draw it with `keyed` or `with_keys`. Only texts
   written in the code go through `theme::keys`, never text from outside.
 - Every way a run ends goes through `runner::ended`, once; alerts about
-  an ending are sent only there. Two do not, and nobody is told: a run the
-  owner stopped in the list, and times at which nothing ran ("Skipped",
-  "Nothing to do").
+  an ending are sent only there. Two get no alert: a run the owner stopped
+  in the list, and times at which nothing ran ("Skipped", "Nothing to do").
+  Times missed while Herdr was off are told together by the scheduler.
 - Herdr calls about a run's agent use `Run::agent_target`; calls about its
   pane check `own_pane` first: the same terminal, or the same tab for
   older records without one. A pane moved to another tab stays the run's
