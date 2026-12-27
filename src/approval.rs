@@ -52,9 +52,9 @@ impl Approvals {
 
     /// The routine as the owner approved it last, whatever its files say
     /// now. Processes that act without the owner looking (the cron
-    /// wrapper, pruning the history) take their settings from here, so a
-    /// change that still waits for approval has no effect. `None` for a
-    /// routine that was never approved.
+    /// wrapper, pruning the history, the time limit of a run that is going)
+    /// take their settings from here, so a change that still waits for
+    /// approval has no effect. `None` for a routine that was never approved.
     pub fn routine(&self, id: &str) -> Option<Routine> {
         let files = self.0.get(id)?;
         Routine::from_files(id, files, self)

@@ -17,6 +17,7 @@ each run in its own tab. What it does and how users install it:
 
 ## Layout
 
+- `main.rs`: the commands, the JSON they print and the list's screen.
 - `scheduler.rs`: the background loop, when a routine is due, the queue for
   a free place (`max_parallel`), the pid file.
 - `runner.rs`: starting a run and following it (states, closing finished
@@ -28,7 +29,8 @@ each run in its own tab. What it does and how users install it:
   flags. `models.rs`: model lists the agents print. `store.rs`: run
   records. `schedule.rs`: cron, `@once`, `@every` and `@start`; `cron.rs`:
   cron itself, with `L`, `LW`, `mon#1` and `friL`. `shell.rs`: commands in the login shell with a time limit.
-  `autostart.rs`: Herdr at login. `paths.rs`: where files go.
+  `autostart.rs`: Herdr at login. `paths.rs`: where files go, and reading
+  and writing them safely.
   `approval.rs`: the owner's approval of routines changed outside the
   list. `alert.rs`: notifications and the popup pane about a run.
   `crontab.rs`: the user's crontab, managed cron jobs and their wrapper.
@@ -37,8 +39,9 @@ each run in its own tab. What it does and how users install it:
   marks in the approval view.
 - `app.rs`: the list's state, keys and mouse. `ui.rs`: drawing, in the look
   of the Git Panel and Multiaccount plugins (keep them alike).
-  `form.rs`: the edit form. `editor.rs`: the prompt editor. `pane.rs`: the
-  `open` action.
+  `theme.rs`: colours, icons and the look of keys in a text. `form.rs`:
+  the edit form. `editor.rs`: the prompt editor. `clipboard.rs`: the
+  system clipboard for it. `pane.rs`: the `open` action.
 
 ## Conventions
 
@@ -57,9 +60,16 @@ each run in its own tab. What it does and how users install it:
   through `Routine::save_approved` or `approval::approve_file`; plain
   `Routine::save` leaves the routine waiting for approval.
 - What runs or decides without the owner looking (the cron wrapper,
-  alerts, pruning the history) uses the routine as approved
-  (`Approvals::routine`), never the files on disk. Nothing but `a` in the
-  list approves; the form and the editor keep an approval only for what
+  alerts, pruning the history, the time limit of a run that is going) uses
+  the routine as approved (`Approvals::routine`), never the files on disk.
+  While a change waits, a run's end leaves out what the routine's settings
+  add: memory, the command after a run and switching off after failures.
+- A change something else made to a routine's files is approved only with
+  `a` in the list. What the owner does themselves approves too: saving a
+  new routine in the form, copying an approved one, taking over crontab
+  jobs, and a managed job's line in the crontab, edited by hand or left
+  without its routine (`crontab::pull`; see "Managed cron jobs stay real
+  crontab lines"). The form and the editor keep an approval only for what
   they opened (`App::opened_approved`).
 - The crontab changes only through `crontab::change` (lock, fresh read,
   bytes kept), and `crontab::write_job` writes nothing for a routine that
@@ -70,7 +80,10 @@ each run in its own tab. What it does and how users install it:
   are not UTF-8.
 - Commands that come from a routine or the crontab, and the `herdr` and
   `crontab` tools, are started through `shell.rs` (own process group,
-  time limit); `herdr` only through `herdr.rs`. Text that came back from
+  time limit); `herdr` only through `herdr.rs`. Two do not: a shell
+  routine's command is typed into its tab, where `runner::watch` applies
+  the time limit, and a cron job without an approved routine runs as cron
+  would, with no limit (`crontab::wrapper_main`). Text that came back from
   a run goes into a prompt through `runner::as_data`.
 - A tab with Claude that the list opens (`open_claude_tab`: "Describe it
   to Claude", chat about a run) gets a brief that names files by path.
@@ -82,9 +95,14 @@ each run in its own tab. What it does and how users install it:
   ("`a` shows it"); draw it with `keyed` or `with_keys`. Only texts
   written in the code go through `theme::keys`, never text from outside.
 - Every way a run ends goes through `runner::ended`, once; alerts about
-  an ending are sent only there.
+  an ending are sent only there. Two do not, and nobody is told: a run the
+  owner stopped in the list, and times at which nothing ran ("Skipped",
+  "Nothing to do").
 - Herdr calls about a run's agent use `Run::agent_target`; calls about its
-  pane check `own_pane` first (same tab and terminal).
+  pane check `own_pane` first: the same terminal, or the same tab for
+  older records without one. A pane moved to another tab stays the run's
+  own, but a tab is closed only while the run's pane is still in the tab
+  it opened in.
 - The scheduler and a `fire` process both write run records: a record in
   `Starting` belongs to the process that launches it; the scheduler only
   takes over records that are `Running` or `NeedsYou`, or `Starting` for
