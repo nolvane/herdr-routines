@@ -69,8 +69,9 @@ always stays).
   on its command line gets a model choice: the agent's own list where it
   can print one (Codex, Cursor, OpenCode, Kilo, Kiro, Devin, Pi, Grok,
   Antigravity; refreshed daily in the background), its documented aliases,
-  models other routines use, or any typed name. New routines start in
-  Auto, since nobody watches a scheduled run.
+  models other routines use, or any typed name. New routines for Claude
+  Code and Codex start in Auto, since nobody watches a scheduled run;
+  those for other agents start with the agent's own default.
 - **Shell commands:** choose "Shell command" under "Runs with" and write the
   command or script instead of a prompt. It runs in its own tab in the
   folder, with your shell and its environment. Exit code 0 counts as
@@ -363,9 +364,11 @@ The mouse follows one rule everywhere: a click marks a row or a field, and
 a click on what is marked opens it. What does only one thing acts at once:
 a tab, a chip at the top, a key in the footer, a button, `‹` and `›` of a
 choice, an entry of a list to choose from, and "n runs ›" beside a routine.
-The wheel scrolls the view without moving the mark, a click beside a dialog
-closes it, and a right click on a routine, cron job or run opens a menu of
-what can be done with it, each entry with its key.
+In the lists of routines, cron jobs and runs the wheel scrolls the view
+without moving the mark, as it does in the prompt editor and in long texts;
+in the form and in a list to choose from it moves the mark. A click beside a
+dialog closes it, and a right click on a routine, cron job or run opens a
+menu of what can be done with it, each entry with its key.
 
 A question is answered with `y`. `⏎` answers yes too where the same key
 undoes it (switching all routines, autostart, taking over cron jobs);
@@ -435,9 +438,10 @@ time_limit_minutes = 120
 
 Besides five-field cron, `schedule` takes `@once 2026-12-24 08:15`,
 `@start`, `@every 2 weeks from 2026-11-09 09:00` (or `days`), cron's
-`@hourly`, `@daily`, `@weekly`, `@monthly` and `@yearly`, and in the cron
-fields `L` (the last day of the month), `LW` (its last working day),
-`mon#1` (the first Monday; up to `#5`) and `friL` (the last Friday).
+`@hourly`, `@daily` (or `@midnight`), `@weekly`, `@monthly` and `@yearly`
+(or `@annually`), and in the cron fields `L` (the last day of the month),
+`LW` (its last working day), `mon#1` (the first Monday; up to `#5`) and
+`friL` (the last Friday).
 
 `prompt.md` holds the prompt, as you would type it to the agent. A shell
 routine has `agent = "shell"` and its command in `command.sh` instead; it
@@ -460,11 +464,16 @@ is still pruned by the approved `keep_runs` and `keep_days`.
 
 **Schedules** are cron expressions with five fields in local time: `*`,
 values, ranges `8-18`, steps `*/15`, lists `1,15`, and month and day names
-(`jan`, `mon`). Day of week 0 and 7 are Sunday. Two more forms:
-`@once 2026-12-24 08:15` runs once (the routine then switches itself off)
-and `@start` runs each time the Herdr server starts. The form offers every
-hour, every day, weekdays, once a week, once on a date, when Herdr starts,
-and any cron expression under "Custom".
+(`jan`, `mon`). Day of week 0 and 7 are Sunday. The forms that start with
+`@` are listed above: `@once` runs once (the routine then switches itself
+off), `@start` each time the Herdr server starts, `@every` counts days or
+weeks from its first date, and the others are cron's short forms.
+
+The form offers these choices under "Repeat": "Every few minutes", "Every
+hour", "Every few hours", "Every day", "Weekdays", "Chosen weekdays",
+"Every week", "Every 2 weeks", "Every month", "Once", "When Herdr starts"
+and "Custom (cron)" for any other schedule. A cron job has no "Every 2
+weeks", and "When the computer starts" in place of "When Herdr starts".
 
 **Permission modes** become the agent's own flags:
 
@@ -520,11 +529,18 @@ side, icons and where the list opens. How many runs are kept is set per routine 
 ## Command line
 
 ```sh
+herdr-routines               # the list, in this terminal (also: list)
+herdr-routines open [overlay|split|tab]  # open or close the list as a pane
 herdr-routines routines      # all routines, every setting and their last run, as JSON
 herdr-routines runs [<id>]   # the run history (of one routine), newest first, as JSON
 herdr-routines fire <id>     # run an approved routine now
 herdr-routines status        # whether the scheduler runs
+herdr-routines start         # start the scheduler in the background
+herdr-routines restart       # start a fresh scheduler; the old one hands over
+herdr-routines stop          # stop the scheduler
+herdr-routines run           # the scheduler itself, in the foreground
 herdr-routines release-cron  # hand managed cron jobs back to cron (see Uninstall)
+herdr-routines --version     # the installed version
 ```
 
 `fire` on a cron job does what `r` in the list does: it starts the
