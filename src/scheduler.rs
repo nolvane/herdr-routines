@@ -1153,6 +1153,8 @@ mod tests {
         let mut by_hand = Run::new("m", "M", "shell", Trigger::Manual, None);
         by_hand.status = Status::Running;
         by_hand.server = p.server_id();
+        // The fake Herdr knows this pane as the run's own.
+        by_hand.pane_id = "p1".into();
         by_hand.save(&p).unwrap();
         let mut checked = Checked::default();
         let (mut launches, mut going) = (Vec::new(), 0usize);

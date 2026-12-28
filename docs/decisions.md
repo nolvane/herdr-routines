@@ -985,7 +985,9 @@ taken is noted in `queue.json` with the time it runs for and starts in a
 later round; a restarted scheduler still knows it. Runs that are starting
 or running take a place, also one started by hand: it starts at once, even
 when all places are taken, and a scheduled one may wait because of it (the
-owner's call, 2026-12-28). A run that waits for the owner takes no place,
+owner's call, 2026-12-28). Places are counted at the end of each round, so
+a routine due in the very round after a start by hand may still go along.
+A run that waits for the owner takes no place,
 nor do cron jobs.
 
 Why: several routines set for 08:00 started as many agents at the same
