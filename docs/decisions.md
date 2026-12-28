@@ -183,12 +183,14 @@ of the tab brings the person's own environment (PATH and so on). The
 wrapper works whatever shell the tab has, and the exit code file does not
 depend on reading the screen.
 
-## 2026-11-10: On is green, off is red
+## 2026-11-10: On, off, a problem and waiting each have their own sign
 
-The mark in front of a routine is a green dot when it is on and a red dot
-when it is off; a routine with a problem gets a yellow warning sign.
+The mark in front of a routine is a full green dot when it is on and a
+hollow, faint dot when it is off. A routine with a problem gets a red
+warning sign, one that waits for the owner's approval a yellow sign of its
+own. (At first off was a red dot and a problem a yellow sign.)
 
-Why: the owner's choice, so the state reads at a glance.
+Why: the state reads at a glance, by shape and not only by colour.
 
 ## 2026-11-10: Name
 
@@ -383,7 +385,10 @@ folder is.
 A run records the random `terminal_id` Herdr gives its pane. Before the
 plugin reads a pane's output, closes its tab, shows it or decides it is
 gone, it checks with `herdr pane get` that the pane id still has that
-terminal and that tab. Agent calls (`agent get`, `agent prompt`) go to the
+terminal. The tab counts only for older records without a terminal id. A
+pane the owner moved to another tab stays the run's own, but the plugin
+closes a tab only while the run's pane is still in the tab it opened in.
+Agent calls (`agent get`, `agent prompt`) go to the
 run's unique agent name instead of its pane id.
 
 Why: pane and tab ids start over when Herdr restarts. With a reused socket
@@ -978,11 +983,16 @@ with whatever the owner uses.
 starts side by side. A routine whose time has come while the places are
 taken is noted in `queue.json` with the time it runs for and starts in a
 later round; a restarted scheduler still knows it. Runs that are starting
-or running take a place; one that waits for the owner does not, nor do
-runs started by hand or cron jobs.
+or running take a place, also one started by hand: it starts at once, even
+when all places are taken, and a scheduled one may wait because of it (the
+owner's call, 2026-12-28). Places are counted at the end of each round, so
+a routine due in the very round after a start by hand may still go along.
+A run that waits for the owner takes no place,
+nor do cron jobs.
 
 Why: several routines set for 08:00 started as many agents at the same
-moment and used up the subscription's limit at once. Waiting in a file and
+moment and used up the subscription's limit at once, and a run started by
+hand uses that limit just the same. Waiting in a file and
 not as a run record keeps Runs free of records for runs that did not
 start yet.
 

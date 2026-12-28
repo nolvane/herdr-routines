@@ -242,7 +242,8 @@ always stays).
   notification says what was caught up and what was skipped.
 - **A few at a time:** Herdr starts at most three runs side by side
   (`max_parallel` in the settings); further ones wait for a free place and
-  start when a run ends. A run that waits for your answer takes no place.
+  start when a run ends. A run you start by hand starts at once but takes a
+  place too; one that waits for your answer takes none.
 - **Awake while a run is going:** the computer does not go to sleep in the
   middle of a run (`caffeinate` on macOS, `systemd-inhibit` on Linux). The
   "awake" switch at the top chooses between during runs, always while
