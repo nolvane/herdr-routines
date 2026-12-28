@@ -416,9 +416,10 @@ fn clean_prompt(text: &str) -> String {
         .collect()
 }
 
-/// Whether the run's pane id still means the pane Herdr made for the run
-/// (see [`own_pane_info`]). A restarted Herdr hands out the same pane ids
-/// again, so the id alone could point at another tab of the person.
+/// Whether the run's pane id still means the pane Herdr made for the run,
+/// which its terminal tells (see [`own_pane_info`]). A restarted Herdr hands
+/// out the same pane ids again, so the id alone could point at another pane
+/// of the person.
 fn own_pane(run: &Run) -> Result<bool, herdr::Error> {
     Ok(own_pane_info(run)?.is_some())
 }

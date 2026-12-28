@@ -1145,6 +1145,33 @@ mod tests {
     }
 
     #[test]
+    fn a_run_started_by_hand_takes_a_place() {
+        let p = temp_paths("byhand");
+        std::fs::create_dir_all(&p.config).unwrap();
+        std::fs::write(p.settings_file(), "max_parallel = 1\n").unwrap();
+        fake_herdr(&p);
+        let mut by_hand = Run::new("m", "M", "shell", Trigger::Manual, None);
+        by_hand.status = Status::Running;
+        by_hand.server = p.server_id();
+        by_hand.save(&p).unwrap();
+        let mut checked = Checked::default();
+        let (mut launches, mut going) = (Vec::new(), 0usize);
+        tick(&p, &mut checked, &mut launches, 1, &mut going, 0).unwrap();
+        assert_eq!(going, 1, "it counts like a scheduled run");
+        // A routine due now waits for it to end.
+        let now = Local::now();
+        let slot = now.format("%Y-%m-%d %H:%M").to_string();
+        shell_routine(&p, "a", &format!("@once {slot}"), Missed::RunOnce);
+        checked.0.insert("a".into(), now - Duration::minutes(2));
+        tick(&p, &mut checked, &mut launches, 2, &mut going, 0).unwrap();
+        let waiting: Vec<String> = waiting_for_a_place(&p).into_keys().collect();
+        assert_eq!(waiting, ["a"]);
+        assert!(store::runs_of(&p, "a").is_empty());
+        runner::wait_for_after();
+        herdr::use_fake(None);
+    }
+
+    #[test]
     fn a_skipped_missed_time_shows_in_the_runs_and_sleep_is_not_run_time() {
         let p = temp_paths("skipnote");
         fake_herdr(&p);

@@ -751,8 +751,8 @@ pub struct Settings {
     /// The side of a split: `down`, `up`, `left` or `right`.
     pub split_direction: String,
     /// How many runs Herdr starts side by side; further ones wait for a
-    /// free place (0 = no limit). Runs started by hand and cron jobs do not
-    /// count.
+    /// free place (0 = no limit). A run started by hand starts at once but
+    /// takes a place; cron jobs do not count.
     pub max_parallel: u32,
 }
 
